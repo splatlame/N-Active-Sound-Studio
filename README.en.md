@@ -17,6 +17,34 @@ This fork adds **2023 US Hyundai Ioniq 5 SEL (NE EV)** support alongside the ori
   - Toggleable live from the main studio screen (`e-Shift` / `Direct EV`), synced over `StudioWire` and saved in preferences.
 - **Host tests (`Ioniq5ProfileChecks`):** Wired into `tests/check_runtime.py` to verify profile resolution, 8-speed pull/braking/mid-drive mode switching, `StudioWire` contracts, and gear labels.
 
+## Install on a 2023 US Ioniq 5 SEL (NEMESIS)
+
+### Requirements
+- **Vehicle / Head Unit:** 2023 US Hyundai Ioniq 5 SEL with Gen5W (`S5W_M`), part number `96560GI700`, firmware `NEEV23.USA.0000.V015.012.260507`. *(Other years, trims, regions, or firmware builds will open in compatibility-report mode until a matching profile is added.)*
+- **Platform:** [NEMESIS](https://github.com/xwtk/hmg_nemesis) 1.17.3 or newer installed on the head unit.
+- **USB drive:** FAT32 or exFAT with at least ~2.5 GB free.
+
+### Steps
+1. **Download the release files** from this fork's [Releases](https://github.com/splatlame/N-Active-Sound-Studio/releases) page:
+   - `NEMESIS.data`
+   - `ioniq5-active-sound.zip`
+2. **Download the 600-car English sound packs** from upstream's [`v0.11.0-en` release](https://github.com/L3V3L-Z3R0/N-Active-Sound-Studio/releases/tag/v0.11.0-en) (`N-Active-Sound-Studio-0.11.0-Grandeur-Full-EN.zip`) and extract these two pack files:
+   - `studio-39x600-f9be664bfb38a709.aspack`
+   - `studio-assets-53bd3039d6217198.zip`
+3. **Arrange the USB drive** like this:
+   ```text
+   USB_ROOT/
+   ├── NEMESIS.data
+   ├── packages/
+   │   └── ioniq5-active-sound.zip
+   └── ActiveSound/
+       └── packs/
+           ├── studio-39x600-f9be664bfb38a709.aspack
+           └── studio-assets-53bd3039d6217198.zip
+   ```
+4. **Install in the car:** Plug the USB drive into the head unit's data USB port and install **N Active Sound Studio (Ioniq 5)** in NEMESIS Package Manager. The installer copies the sound packs to `/storage/upgrade/active-sound/packs` (and skips re-copying them on future updates).
+5. **Launch & enjoy:** Open **N Active Sound Studio**, wait for the one-time pack verification to finish, pick a vehicle/sound, and use the `e-Shift` / `Direct EV` toggle on the main screen to switch between 8-speed virtual shifting and single-speed EV pitch.
+
 ---
 
 ## Original N Active Sound Studio Overview
