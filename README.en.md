@@ -1,6 +1,25 @@
-# N Active Sound Studio
+# N Active Sound Studio — 2023 Ioniq 5 SEL (NE EV) Fork
 
-[한국어](README.md)
+[한국어](README.md) · Upstream: [L3V3L-Z3R0/N-Active-Sound-Studio](https://github.com/L3V3L-Z3R0/N-Active-Sound-Studio) (`v0.11.0-en`)
+
+This fork adds **2023 US Hyundai Ioniq 5 SEL (NE EV)** support alongside the original 2020 Hyundai Grandeur IGPE profile, using a read-only Gen3 CAN-FD input adapter and an 8-speed N-style virtual gearbox.
+
+## What this fork adds (Ioniq 5 NE EV)
+
+- **Vehicle profile (`Ioniq5NeEvV015`):** Matches `wp_daudioplus_neev23_us` / `NEEV23.USA.0000.V015.012.260507` (part number `96560GI700`, Gen5W `tcc803x`, Android 4.4.2 / API 19) with verified factory framework hashes.
+- **Read-only Gen3 CAN-FD input (`Ioniq5NeEvInput` + `HscanFrameDecoder`):** Decodes 16-bit CAN-FD batches from `@hscan_mux` with zero CAN writes:
+  - `0x00e1`: accelerator pedal (`0..100%`), gear selector (`P`/`R`/`N`/`D`), drive mode (`Eco` / `Normal` / `Sport`)
+  - `0x00e9`: 4-wheel speed (`0.03125 km/h` per LSB), with `0x0060` cluster speed fallback
+  - `0x0101`: brake switch and hydraulic brake pressure (`0.1 bar` per LSB)
+- **8-speed `e-Shift` & `Direct EV` modes (`Ioniq5VirtualRpmModel`):**
+  - **e-Shift (default):** 8-speed virtual wet-DCT gearbox with Eco/Normal/Sport shift maps, downshift rev-matching under braking, live `D1`–`D8` gear and gear-change telemetry, and stationary revving in `P`/`N`.
+  - **Direct EV:** Smooth single-speed continuous pitch curve tied to speed and throttle.
+  - Toggleable live from the main studio screen (`e-Shift` / `Direct EV`), synced over `StudioWire` and saved in preferences.
+- **Host tests (`Ioniq5ProfileChecks`):** Wired into `tests/check_runtime.py` to verify profile resolution, 8-speed pull/braking/mid-drive mode switching, `StudioWire` contracts, and gear labels.
+
+---
+
+## Original N Active Sound Studio Overview
 
 N Active Sound Studio (N ASS) plays engine and exhaust sounds through the factory speakers in the Hyundai Grandeur. It follows measured engine RPM and accelerator position. Gear changes from the transmission trigger shift sounds when the selected sound configuration includes them.
 

@@ -1,6 +1,8 @@
-# N Active Sound Studio
+# N Active Sound Studio — 2023 Ioniq 5 SEL (NE EV) Fork
 
-[English](README.en.md)
+> **Fork of [L3V3L-Z3R0/N-Active-Sound-Studio](https://github.com/L3V3L-Z3R0/N-Active-Sound-Studio) (`v0.11.0-en`)** adding read-only Gen3 CAN-FD support and an 8-speed N-style virtual gearbox (`e-Shift` / `Direct EV`) for the **2023 US Hyundai Ioniq 5 SEL (NE EV)**.
+>
+> **[English README & Ioniq 5 details](README.en.md)** · 한국어 원본 안내 아래 참조
 
 N Active Sound Studio(N ASS)는 그랜저의 순정 스피커로 가상 엔진음과 배기음을 들을 수 있게 만든 Gen5W용 Android 앱입니다. 실제 RPM과 가속 페달 값을 읽어 소리를 바꾸고, 변속음은 차량에서 읽은 단수가 바뀌는 시점에 맞춰 재생합니다.
 
