@@ -24,6 +24,7 @@ public final class HscanFrameDecoder {
     /** Borrowed buffer: valid only during this synchronous callback; never retain it. */
     public interface BatchSink {void onBatch(int sender,int receiver,int type,int function,boolean canFd,boolean complete,int count,byte[] bytes,int offset,long arrivalNs);}
     public static HscanFrameDecoder forBatches(BatchSink sink){if(sink==null)throw new IllegalArgumentException("sink_required");return new HscanFrameDecoder(false,null,sink);}
+    public static HscanFrameDecoder forCanFdBatches(BatchSink sink){if(sink==null)throw new IllegalArgumentException("sink_required");return new HscanFrameDecoder(true,null,sink);}
 
 
     public static final class Record {

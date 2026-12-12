@@ -24,9 +24,12 @@ def main():
     with tempfile.TemporaryDirectory() as directory:
         subprocess.run(["javac", "-encoding", "UTF-8", "-source", "8", "-target", "8",
                         "-bootclasspath", str(jar), "-sourcepath", str(source), "-d", directory,
-                        str(tests / "RuntimeChecks.java"), str(tests / "VehicleProfileChecks.java")], check=True)
+                        str(tests / "RuntimeChecks.java"), str(tests / "VehicleProfileChecks.java"),
+                        str(tests / "Ioniq5ProfileChecks.java")], check=True)
         subprocess.run(["java", "-cp", os.pathsep.join((directory, str(jar))),
                         "com.grandeur5w.activesound.RuntimeChecks"], check=True)
+        subprocess.run(["java", "-cp", os.pathsep.join((directory, str(jar))),
+                        "com.grandeur5w.activesound.Ioniq5ProfileChecks"], check=True)
 
 
 if __name__ == "__main__":

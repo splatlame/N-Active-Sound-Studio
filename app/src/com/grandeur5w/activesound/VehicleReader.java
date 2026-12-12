@@ -28,9 +28,16 @@ final class VehicleReader {
     }
 
     String gearLabel(long now) {
-        String gear = motion(now).gear;
-        if (gear == null) return "확인 중";
-        return "D".equals(gear) ? "D · 단수 미확인" : gear;
+        LiveModel.Snapshot snap = motion(now);
+        String gear = snap.gear;
+        if (gear == null) return "Checking";
+        if ("D".equals(gear)) {
+            if (platform != null && platform.modeledForwardGears > 0 && !Ioniq5VirtualRpmModel.eShiftEnabled) {
+                return "D";
+            }
+            return snap.soundGear >= 1 ? "D" + snap.soundGear : "D";
+        }
+        return gear;
     }
 
     LiveModel.Snapshot motion(long now) { return motion.snapshot(now); }
