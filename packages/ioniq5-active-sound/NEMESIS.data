@@ -1,0 +1,23 @@
+[nemesis]
+version=1.2
+id=ioniq5.active-sound
+name=N Active Sound Studio (Ioniq 5)
+type=application,service
+package-version=0.11.0.12
+short-desc=Ioniq 5 N-style 8-speed active engine & exhaust sound
+detailed-desc=Active engine and exhaust sound studio for 2023 US Hyundai Ioniq 5 SEL (Gen3 CAN-FD + 8-speed virtual gearbox). Installs the English 600-car catalog to /storage/upgrade/active-sound/packs.
+changelog=Auto-start sound on boot with toggle and faster startup
+postinstall=scripts/postinstall.sh
+
+[app.0]
+kind=apk
+path=app/N-Active-Sound-Studio-Ioniq5-EN.apk
+package=com.grandeur5w.activesound
+component=com.grandeur5w.activesound/.StudioActivity
+
+[service.0]
+name=autostart
+kind=sh
+path=svc/autostart.sh
+uid=root
+mode=background

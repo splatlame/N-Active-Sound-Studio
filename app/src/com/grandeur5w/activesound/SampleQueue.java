@@ -6,7 +6,7 @@ public final class SampleQueue {
     private long written, played, previousHead;
     private final int limit;private int target,periodFloor=INITIAL_TARGET;
     public SampleQueue(){this(MAX_TARGET);}
-    public SampleQueue(int capacity){if(capacity<256)throw new IllegalArgumentException("queue capacity");limit=Math.min(MAX_TARGET,capacity);target=Math.min(INITIAL_TARGET,limit);}
+    public SampleQueue(int capacity){if(capacity<256)throw new IllegalArgumentException("queue capacity");int maxCap=SimBuild.ENABLED?Math.max(MAX_TARGET,capacity):MAX_TARGET;int initTarget=SimBuild.ENABLED?Math.min(maxCap,6144):INITIAL_TARGET;limit=Math.min(maxCap,capacity);target=Math.min(initTarget,limit);periodFloor=target;}
     public int periodFloor(){return Math.min(limit,periodFloor);}
     private boolean steady, empty = true;
     // Retain every recent positive head advance, including coalesced batches.

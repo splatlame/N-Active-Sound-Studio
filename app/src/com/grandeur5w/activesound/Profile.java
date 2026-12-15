@@ -47,10 +47,20 @@ final class Profile {
                 && platform.rootVersions.contains(version);
     }
 
+    private static final java.util.Map<String, FrameworkStateVerifier.Result> VERIFIED_FRAMEWORK_CACHE =
+            new java.util.concurrent.ConcurrentHashMap<String, FrameworkStateVerifier.Result>();
+
     JSONObject verifyFramework() {
         JSONObject result = new JSONObject(), observed = new JSONObject(), diagnostics = new JSONObject();
-        FrameworkStateVerifier.Result verified = FrameworkStateVerifier.verify(matches,
-                platform == null ? null : platform.framework);
+        String cacheKey = (matches && platform != null && platform.framework != null) ? platform.id : null;
+        FrameworkStateVerifier.Result verified = cacheKey == null ? null : VERIFIED_FRAMEWORK_CACHE.get(cacheKey);
+        if (verified == null) {
+            verified = FrameworkStateVerifier.verify(matches,
+                    platform == null ? null : platform.framework);
+            if (cacheKey != null && verified.ok) {
+                VERIFIED_FRAMEWORK_CACHE.put(cacheKey, verified);
+            }
+        }
         try {
             for (Map.Entry<String, String> item : verified.observedSha256.entrySet()) {
                 observed.put(item.getKey(), item.getValue());

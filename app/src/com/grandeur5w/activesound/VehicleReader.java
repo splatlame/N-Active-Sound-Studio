@@ -82,6 +82,11 @@ final class VehicleReader {
     private void read() {
         try {
             Profile observed = new Profile();
+            if (SimBuild.ENABLED && !observed.matches) {
+                source = new SimVehicleInput(this);
+                if (active.get()) source.read();
+                return;
+            }
             JSONObject verified = observed.verifyFramework();
             log.event("profile", observed.observation);
             log.event("framework_guard", verified);

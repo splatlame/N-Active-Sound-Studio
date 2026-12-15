@@ -3,8 +3,8 @@ import org.json.*;import java.io.*;import java.util.*;import java.util.zip.*;
 /** Private, bounded UI protocol; no PCM and no static car/image catalog crosses Binder. */
 final class StudioWire {
  static final int HELLO=1,HIDE=2,ACTION=3,MODEL=4,STATE=5,MAX_PACKET=256*1024,MAX_JSON=2*1024*1024;
- static final String[] STATE_KEYS={"state","storage","master","muted","commandRevision","noticeId","noticeText","presetNumber","soundView","eShift"};
- static boolean action(String action){return Arrays.asList("presetSave","presetSelect","effectReset","revMode","revStart","revHold","revEnd","revBrakeStart","revBrakeHold","revBrakeEnd","soundView","eShift","power","car","slot","configuration","custom","master","masterMute","mute","reset","channel","effect","effectsOff","preview","stopPreview","storageCheck","storageSelect","compatibilityExport").contains(action);}
+ static final String[] STATE_KEYS={"state","storage","master","muted","commandRevision","noticeId","noticeText","presetNumber","soundView","eShift","evolution","autoStart"};
+ static boolean action(String action){return Arrays.asList("presetSave","presetSelect","effectReset","revMode","revStart","revHold","revEnd","revBrakeStart","revBrakeHold","revBrakeEnd","soundView","eShift","evolution","autoStart","power","car","slot","configuration","custom","master","masterMute","mute","reset","channel","effect","effectsOff","preview","stopPreview","storageCheck","storageSelect","compatibilityExport").contains(action);}
  static final String[] EFFECT_KEYS={"id","volume","intensity","frequency","length","sampleLength"};
  static JSONObject project(JSONObject source,boolean full)throws JSONException{
   JSONObject out=new JSONObject();if(full){Iterator<String> keys=source.keys();while(keys.hasNext()){String key=keys.next();if(!key.equals("brands")&&!key.equals("vehicles")&&!key.equals("rawMaterials"))out.put(key,source.opt(key));}}

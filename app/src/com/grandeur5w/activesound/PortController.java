@@ -3,11 +3,12 @@ import android.content.*;import android.media.*;import android.os.*;import org.j
 /** Serialized app controller. UI never loads/decode samples or performs OEM IPC. */
 public final class PortController {
  static final double DEFAULT_MASTER=.20;
- final Profile installedVehicle=new Profile();final boolean vehicleHardware=installedVehicle.matches;volatile boolean compatibilityBusy;final RevInput rev=new RevInput();StudioPresets presets;int presetNumber=1;long noticeId;String noticeText="";volatile VehicleReader vehicleReader;volatile boolean inputRequested;SoundLog runtimeLog;long nextInputAttempt;boolean savePending;long saveAfter;
+ final Profile installedVehicle=new Profile();final VehiclePlatforms.Platform activePlatform=installedVehicle.matches?installedVehicle.platform:(SimBuild.ENABLED?VehiclePlatforms.IONIQ5_NE_EV:null);final boolean vehicleHardware=activePlatform!=null;volatile boolean compatibilityBusy;final RevInput rev=new RevInput();StudioPresets presets;int presetNumber=1;long noticeId;String noticeText="";volatile VehicleReader vehicleReader;volatile boolean inputRequested;SoundLog runtimeLog;long nextInputAttempt;boolean savePending;long saveAfter;
  private long mixerPackRevision=-1,loadStarted=-1;private volatile long loadRevision;private String requestedPreview="";private int lastRevGuard=-1;
  private String loadingLiveKey,preparedLiveKey;
  private long loadingPackRevision=-1,preparedPackRevision=-1;
- private boolean playAfterLoad,powerAfterPack,wakeRetried,libraryReady;
+ private boolean playAfterLoad,powerAfterPack,wakeRetried,libraryReady,autoStartRequested,userStopped;
+ volatile boolean autoStartEnabled=true;
  private static final long WAKE_WINDOW_MS=120000L;
  private long wakeUntil=-1,nextWakeCheck;
  // These own workers must stay responsive beside a busy media UI. Sample
@@ -18,9 +19,9 @@ public final class PortController {
  static synchronized PortController peek(){return instance;}
  private static PortController instance;public static synchronized PortController get(Context c){if(instance==null)instance=new PortController(c.getApplicationContext());return instance;}
  final java.util.concurrent.atomic.AtomicInteger packChecks=new java.util.concurrent.atomic.AtomicInteger();final ExecutorService packWork=Executors.newSingleThreadExecutor(workerFactory("studio-pack-work"));final Context context;final ScheduledExecutorService control=Executors.newSingleThreadScheduledExecutor(workerFactory("studio-control"));LabLibrary library;JSONObject vehicle,config,prefs,carData;String carId="",slot="default",configurationId="",inputMode="vehicle",preview="",status="라이브러리 준비 중";boolean custom,on,loading,muted,ignition=true;double master=DEFAULT_MASTER,rpm=800,pedal,brake;int gear=0;volatile JSONObject snapshot=new JSONObject();long lastPublish,commandRevision;volatile long layoutRevision;volatile byte[] layoutPayload;volatile PortSession session;volatile long cancellationEpoch;final LinkedHashMap<String,Object[]> pendingControls=new LinkedHashMap<String,Object[]>();boolean controlsQueued;volatile LabMixer mixer;volatile EngineStatus engineStatus=EngineStatus.idle();JSONArray vehicles=new JSONArray();final Set<String> configurationIds=new HashSet<String>();
- final ControlPacer controlPacer=new ControlPacer();final DriveTransitions gearChanges=new DriveTransitions(vehicleHardware ? Math.max(installedVehicle.platform.actualForwardGears, installedVehicle.platform.modeledForwardGears) : 0);long lastMotionLog,lastLoggedGearChange,lastForwardEngagement=-1,lastGearObservationEpoch=-1;final java.util.concurrent.atomic.AtomicBoolean motionLogPending=new java.util.concurrent.atomic.AtomicBoolean();
+ final ControlPacer controlPacer=new ControlPacer();final DriveTransitions gearChanges=new DriveTransitions(vehicleHardware ? Math.max(activePlatform.actualForwardGears, activePlatform.modeledForwardGears) : 0);long lastMotionLog,lastLoggedGearChange,lastForwardEngagement=-1,lastGearObservationEpoch=-1;final java.util.concurrent.atomic.AtomicBoolean motionLogPending=new java.util.concurrent.atomic.AtomicBoolean();
  private PortController(Context c){
-  context=c;Ioniq5VirtualRpmModel.eShiftEnabled=c.getSharedPreferences("studio08",0).getBoolean("eShiftEnabled",true);presets=new StudioPresets(c.getSharedPreferences("studio090presets",0));presetNumber=presets.selected();
+  context=c;SharedPreferences appPrefs=c.getSharedPreferences("studio08",0);Ioniq5VirtualRpmModel.eShiftEnabled=appPrefs.getBoolean("eShiftEnabled",true);EvolutionSynth.enabled=appPrefs.getBoolean("evolutionEnabled",false);autoStartEnabled=appPrefs.getBoolean("autoStartEnabled",true);autoStartRequested=autoStartEnabled&&vehicleHardware;presets=new StudioPresets(c.getSharedPreferences("studio090presets",0));presetNumber=presets.selected();
   control.execute(new Runnable(){public void run(){initializeLibrary();}});
   control.scheduleAtFixedRate(new Runnable(){public void run(){if(controlPacer.due(SystemClock.elapsedRealtimeNanos()))tick();}},100,20,TimeUnit.MILLISECONDS);
  }
@@ -39,7 +40,7 @@ public final class PortController {
    SharedPreferences storage=context.getSharedPreferences("studio081storage",0);
    library.pack.select(storage.getString("location","auto"));
    libraryReady=true;status="꺼짐 · 차량과 사운드를 선택하세요";
-   publish();beginStorageCheck(false,null);
+   beginStorageCheck(false,null);publish();
    return true;
   }catch(Exception failure){
    prefs=null;carData=null;config=null;
@@ -58,7 +59,7 @@ public final class PortController {
   control.execute(new Runnable(){public void run(){flushControls();perform(action,args==null?new JSONObject():args);}});
  }
  void perform(String action,JSONObject args){try{act(action,args);}catch(Exception e){status="처리 실패 · "+e.getMessage();}commandRevision++;if(lightAction(action))publishControls();else publish();}
- static boolean lightAction(String action){return action.equals("power")||action.equals("revMode")||action.equals("revStart")||action.equals("revBrakeStart")||action.equals("soundView")||action.equals("eShift")||action.equals("stopPreview")||action.equals("masterMute")||action.equals("mute");}
+ static boolean lightAction(String action){return action.equals("power")||action.equals("revMode")||action.equals("revStart")||action.equals("revBrakeStart")||action.equals("soundView")||action.equals("eShift")||action.equals("evolution")||action.equals("autoStart")||action.equals("stopPreview")||action.equals("masterMute")||action.equals("mute");}
  void flushControls(){ArrayList<Object[]> work;synchronized(pendingControls){work=new ArrayList<Object[]>(pendingControls.values());pendingControls.clear();controlsQueued=false;}for(Object[] command:work){try{act((String)command[0],(JSONObject)command[1]);}catch(Exception e){status="처리 실패 · "+e.getMessage();}commandRevision++;}if(!work.isEmpty())publishControls();}
 
  void loadCar()throws Exception{
@@ -151,7 +152,7 @@ public final class PortController {
   if(action.equals("revStart")||action.equals("revBrakeStart")){if(!rev.active)throw new IOException("REV 모드를 먼저 켜세요");if(!stationaryForRev())throw new IOException("REV는 정차·P/N에서 사용할 수 있습니다");if(loading)throw new IOException("음원 준비가 끝난 뒤 눌러주세요");if(action.equals("revStart"))rev.accelerate(a.getLong("token"),SystemClock.elapsedRealtime());else rev.brake(a.getLong("token"),SystemClock.elapsedRealtime());return;}
   if(action.equals("storageCheck")){if(library.pack.checking)throw new IOException("이미 음원팩 검사 중입니다");stop("음원팩 검사 · 꺼짐");beginStorageCheck(true,null);return;}
   if(action.equals("storageSelect")){stop("저장소 변경 · 꺼짐");library.pack.select(a.getString("id"));context.getSharedPreferences("studio081storage",0).edit().putString("location",library.pack.selectedId).apply();beginStorageCheck(false,null);return;}
-  if(action.equals("power")){boolean desired=a.has("on")?a.getBoolean("on"):!(on||liveStartPending());if(desired){if(!rev.active)start("");}else stop("꺼짐");return;}
+  if(action.equals("power")){boolean desired=a.has("on")?a.getBoolean("on"):!(on||liveStartPending());if(desired){userStopped=false;if(!rev.active)start("");}else{userStopped=true;autoStartRequested=false;stop("꺼짐");}return;}
   if(action.equals("car")){String selected=a.getString("id");if(!library.vehicles.containsKey(selected))throw new IOException("브랜드 범위 밖 차량");save();stopSelection("차량 변경");carId=selected;loadCar();save();start("");return;}
   if(action.equals("slot")||action.equals("configuration")||action.equals("custom")){save();if(action.equals("slot")){String s=a.getString("id");if(!Arrays.asList("default","custom1","custom2","custom3").contains(s))throw new IOException("프로필 오류");slot=s;SharedPreferences meta=context.getSharedPreferences("studio08selection",0);configurationId=currentConfiguration(meta.getString(carId+"|"+slot+"|configuration",basicConfiguration()));custom=meta.getBoolean(carId+"|"+slot+"|custom",false);}if(action.equals("configuration"))configurationId=currentConfiguration(a.getString("id"));if(action.equals("custom"))custom=a.getBoolean("enabled");loadPrefs();reload();return;}
   if(action.equals("master")){master=range(a.getDouble("value"),0,1);if(mixer!=null)mixer.master=master;saveSoon();return;}
@@ -161,6 +162,8 @@ public final class PortController {
   if(action.equals("effect")){String id=a.getString("id");int index=Arrays.asList(LabMixer.IDS).indexOf(id);if(index<0)throw new IOException("효과 오류");JSONObject s=prefs.getJSONObject("effects").getJSONObject(id),resolved=a.has("profileId")||a.has("assetId")||a.has("enabled")?resolved(id):null;boolean reload=false;if(a.has("autoStock")){if(a.getBoolean("autoStock")){JSONObject factory=carData.getJSONObject("factories").getJSONObject(configurationId).getJSONObject("effects").getJSONObject(id);StockSelection.restore(s,factory);reload=true;}else StockSelection.manual(s);}for(String field:new String[]{"assetId","profileId"})if(a.has(field)){String selected=a.getString(field);if(selected.equals("@stock")){JSONObject factory=carData.getJSONObject("factories").getJSONObject(configurationId).getJSONObject("effects").getJSONObject(id);StockSelection.restore(s,factory);reload=true;continue;}if(!contains(resolved.optJSONArray(field.equals("assetId")?"assetIds":"profileIds"),selected)&&!(selected.equals(s.optString(field,""))&&knownEffectSource(id,field.equals("assetId")?"asset":"profile",selected)))throw new IOException("현재 차량에서 지원하지 않는 효과 음원");s.put(field,selected);StockSelection.manual(s);reload=true;}for(String field:new String[]{"volume","intensity","frequency","length","sampleLength"})if(a.has(field)){double low=field.equals("frequency")?.2:field.equals("length")?.04:field.equals("sampleLength")?.001:0,high=field.equals("frequency")?12:field.equals("length")?3:field.equals("sampleLength")?180:1;s.put(field,range(a.getDouble(field),low,high));}if(a.has("enabled")){if(a.getBoolean("enabled")&&!resolved.optBoolean("supported")&&!hasKnownEffectSelection(id,s))throw new IOException("확보된 연결 음원이 없습니다");s.put("enabled",a.getBoolean("enabled"));if(a.getBoolean("enabled")){boolean picked=false;if(s.isNull("profileId")&&resolved.optJSONArray("profileIds").length()>0){s.put("profileId",resolved.getJSONArray("profileIds").getString(0));picked=true;}if(s.isNull("assetId")&&resolved.optJSONArray("assetIds").length()>0){s.put("assetId",resolved.getJSONArray("assetIds").getString(0));picked=true;}if(picked)StockSelection.manual(s);}reload=true;}prefs.put("userModified",true);if(reload){save();reload();}else{saveSoon();if(mixer!=null)mixer.controls(prefs);}return;}
   if(action.equals("soundView")){String mode=a.getString("id");if(!mode.equals("interior")&&!mode.equals("exterior"))throw new IOException("청취 시점 오류");prefs.put("soundView",mode);if(mixer!=null)mixer.view.interior=mode.equals("interior");save();return;}
   if(action.equals("eShift")){boolean next=a.has("enabled")?a.getBoolean("enabled"):!Ioniq5VirtualRpmModel.eShiftEnabled;Ioniq5VirtualRpmModel.eShiftEnabled=next;context.getSharedPreferences("studio08",0).edit().putBoolean("eShiftEnabled",next).apply();return;}
+  if(action.equals("evolution")){boolean next=a.has("enabled")?a.getBoolean("enabled"):!EvolutionSynth.enabled;EvolutionSynth.enabled=next;context.getSharedPreferences("studio08",0).edit().putBoolean("evolutionEnabled",next).apply();return;}
+  if(action.equals("autoStart")){boolean next=a.has("enabled")?a.getBoolean("enabled"):!autoStartEnabled;autoStartEnabled=next;if(!next)autoStartRequested=false;context.getSharedPreferences("studio08",0).edit().putBoolean("autoStartEnabled",next).apply();return;}
 
   if(action.equals("effectsOff")){for(String id:LabMixer.IDS)prefs.getJSONObject("effects").getJSONObject(id).put("enabled",false);save();if(mixer!=null)mixer.settings(runtimePrefs());return;}
   if(action.equals("preview")){String id=a.getString("id"),kind=a.optString("kind","");if(kind.equals("loop")||kind.equals("shot")){JSONObject selection=runtimePrefs();JSONObject effect=selection.getJSONObject("effects").getJSONObject(id);if(kind.equals("loop")){effect.put("assetId",JSONObject.NULL);effect.put("stockAssetIds",JSONObject.NULL);}else effect.put("profileId",JSONObject.NULL);if(session!=null&&!session.finished){session.close();if(!session.await())throw new IOException("출력 정리 중");}startWith(selection,id);}else start(id);return;}if(action.equals("stopPreview")){stop("미리듣기 종료");return;}
@@ -219,7 +222,7 @@ public final class PortController {
   if(session!=null&&!session.finished){session.close("사운드 구성 준비");if(!session.await())throw new IOException("이전 출력 정리 중");}session=null;on=false;
   loadingLiveKey=liveKey;loadingPackRevision=packRevision;preparedLiveKey=null;
   requestedPreview=id;playAfterLoad=!warmOnly;loading=!background;loadStarted=SystemClock.elapsedRealtime();
-  status=background?"시동 음원 준비 중 · 꺼짐":"음원 준비 중 · 조작 가능";publishState();
+  status=background?(warmOnly?"시동 음원 준비 중 · 꺼짐":"시동 음원 준비 중 · 자동 시작 예정"):"음원 준비 중 · 조작 가능";publishState();
   loadWork.execute(new Runnable(){public void run(){LabMixer built=null;Exception failure=null;final long started=SystemClock.elapsedRealtime();try{
    if(revision!=loadRevision||epoch!=cancellationEpoch)return;
    library.beginLoad(new LabLibrary.LoadGuard(){public boolean current(){return revision==loadRevision&&epoch==cancellationEpoch;}});
@@ -239,6 +242,11 @@ public final class PortController {
    if(replacing&&session!=null&&!session.finished&&session.active.get()){
     configureMixer(next);status="재생 중";publishState();return;
    }
+   if(target.isEmpty()&&inputMode.equals("vehicle")&&autoStartRequested&&!isVehicleSignalReady()&&wakeUntil>SystemClock.elapsedRealtime()){
+    configureMixer(next);preparedLiveKey=liveKey;preparedPackRevision=packRevision;
+    status="차량 신호 대기 · 자동 시작 예정";publishState();return;
+   }
+   if(target.isEmpty())autoStartRequested=false;
    try{startPrepared(next,target,inputMode.equals("vehicle")&&target.isEmpty(),SystemClock.elapsedRealtime()-started);}catch(Exception e){stop("음원 준비 실패 · "+e.getMessage());publishState();}
   }});}});
  }
@@ -268,22 +276,31 @@ public final class PortController {
   if(startService)context.startService(new Intent(context,PortService.class));
   ensureVehicleInput();
  }
- void requestStartupPreparation(){requestStartupPreparation(false);}
- private void requestStartupPreparation(final boolean startService){control.execute(new Runnable(){public void run(){
+ void requestStartupPreparation(){requestStartupPreparation(false,false);}
+ void requestStartupPreparation(final boolean startService,final boolean allowAutoStart){control.execute(new Runnable(){public void run(){
+  if(allowAutoStart){
+   userStopped=false;
+   if(autoStartEnabled&&!on&&!loading&&!rev.active)autoStartRequested=true;
+  }
   activateVehicleInput(startService);
-  if(armWakeWindow())advanceStartup();
+  armWakeWindow();
+  advanceStartup();
  }});}
+ private boolean isVehicleSignalReady(){
+  VehicleReader r=vehicleReader;
+  return r!=null&&!r.finished&&r.signals.audioReady(SignalClock.INSTANCE);
+ }
  private boolean armWakeWindow(){
   if(wakeUntil>=0)return false;
   wakeUntil=SystemClock.elapsedRealtime()+WAKE_WINDOW_MS;wakeRetried=false;
   return true;
  }
  private void advanceStartup(){
-  if(wakeUntil<0&&!powerAfterPack)return;
-  long now=SystemClock.elapsedRealtime();nextWakeCheck=now+1000;
+  if(wakeUntil<0&&!powerAfterPack&&!autoStartRequested)return;
+  long now=SystemClock.elapsedRealtime();nextWakeCheck=now+250;
   if(!libraryReady){
    if(wakeUntil>now){initializeLibrary();return;}
-   wakeUntil=-1;
+   wakeUntil=-1;autoStartRequested=false;
    if(powerAfterPack){stop("음원 자료 연결을 확인하세요");publish();}
    return;
   }
@@ -293,32 +310,48 @@ public final class PortController {
     if(library.pack.hasReadableCandidate()){wakeRetried=true;beginStorageCheck(false,null);}
     return;
    }
-   wakeUntil=-1;
+   wakeUntil=-1;autoStartRequested=false;
    if(powerAfterPack){stop("음원팩 준비 실패 · "+library.pack.detail);publish();}
    return;
   }
-  wakeUntil=-1;
   try{
-   if(powerAfterPack){powerAfterPack=false;loading=false;start("");return;}
-   if(on||loading||loadingLiveKey!=null||session!=null&&!session.finished)return;
+   if(powerAfterPack){wakeUntil=-1;powerAfterPack=false;autoStartRequested=false;loading=false;start("");return;}
+   if(on||rev.active){wakeUntil=-1;autoStartRequested=false;return;}
+   if(loading||loadingLiveKey!=null||session!=null&&!session.finished)return;
    JSONObject selection=runtimePrefs();
-   if(preparedPackRevision!=library.pack.revision||!AudioSelection.key(selection).equals(preparedLiveKey))
-    queueMixer(selection,"",false,true,true);
-  }catch(Exception failure){status="음원 준비 실패 · "+failure.getMessage();publish();}
+   String key=AudioSelection.key(selection);
+   boolean prepared=preparedPackRevision==library.pack.revision&&key.equals(preparedLiveKey)&&mixer!=null&&mixer.ready;
+   boolean wantAuto=autoStartRequested&&autoStartEnabled&&!userStopped;
+   if(wantAuto){
+    boolean real=inputMode.equals("vehicle");
+    if(prepared){
+     if(!real||isVehicleSignalReady()){
+      wakeUntil=-1;autoStartRequested=false;preparedLiveKey=null;
+      startPrepared(mixer,"",real,0);return;
+     }
+     if(wakeUntil>now){status="차량 신호 대기 · 자동 시작 예정";return;}
+     wakeUntil=-1;autoStartRequested=false;return;
+    }
+    queueMixer(selection,"",false,false,true);
+    return;
+   }
+   wakeUntil=-1;autoStartRequested=false;
+   if(!prepared)queueMixer(selection,"",false,true,true);
+  }catch(Exception failure){wakeUntil=-1;autoStartRequested=false;status="음원 준비 실패 · "+failure.getMessage();publish();}
  }
  void exportCompatibility()throws Exception{
   if(on||loading||rev.active||session!=null&&!session.finished||packChecks.get()>0)throw new IOException("사운드와 REV를 끄고 음원 확인이 끝난 뒤 저장해 주세요");
   if(compatibilityBusy)return;compatibilityBusy=true;status="호환 정보 저장 중";
   packWork.execute(new Runnable(){public void run(){String result;try{result="호환 정보 저장 완료\n"+CompatibilityReport.write(context).getAbsolutePath();}catch(Exception e){result="호환 정보 저장 실패 · "+e.getClass().getSimpleName();}final String notice=result;control.execute(new Runnable(){public void run(){compatibilityBusy=false;status=notice;noticeId++;noticeText=notice;publish();}});}});
  }
- void requestVehicleInput(){if(vehicleHardware)requestStartupPreparation(true);}
- void ensureVehicleInput(){if(!inputRequested||vehicleReader!=null&&!vehicleReader.finished||SystemClock.elapsedRealtime()<nextInputAttempt)return;nextInputAttempt=SystemClock.elapsedRealtime()+3000;VehicleReader next=new VehicleReader(runtimeLog,context,installedVehicle.platform);vehicleReader=next;next.start();}
+ void requestVehicleInput(){if(vehicleHardware)requestStartupPreparation(true,false);}
+ void ensureVehicleInput(){if(!inputRequested||vehicleReader!=null&&!vehicleReader.finished||SystemClock.elapsedRealtime()<nextInputAttempt)return;nextInputAttempt=SystemClock.elapsedRealtime()+(wakeUntil>=0?1000:3000);VehicleReader next=new VehicleReader(runtimeLog,context,activePlatform);vehicleReader=next;next.start();}
  void stopVehicleInput(){control.execute(new Runnable(){public void run(){inputRequested=false;VehicleReader r=vehicleReader;if(r!=null)r.close();}});}
  void saveSoon(){savePending=true;saveAfter=SystemClock.elapsedRealtime()+300;}
- void publishControls(){try{snapshot.put("soundView",prefs==null?"interior":prefs.optString("soundView","interior"));snapshot.put("eShift",Ioniq5VirtualRpmModel.eShiftEnabled);snapshot.put("master",master).put("muted",muted).put("commandRevision",commandRevision);for(String ch:new String[]{"engine","exhaust"}){JSONObject bus=snapshot.optJSONObject(ch);if(bus!=null&&prefs!=null)bus.put("volume",prefs.optDouble(ch+"Volume"));}JSONArray fx=snapshot.optJSONArray("effects");JSONObject settings=prefs==null?null:prefs.optJSONObject("effects");if(fx!=null&&settings!=null)for(int i=0;i<fx.length();i++){JSONObject f=fx.getJSONObject(i),v=settings.optJSONObject(f.optString("id"));if(v!=null)for(String field:new String[]{"volume","intensity","frequency","length","sampleLength"})if(v.has(field))f.put(field,v.opt(field));}publishState();}catch(Exception ignored){}}
+ void publishControls(){try{snapshot.put("soundView",prefs==null?"interior":prefs.optString("soundView","interior"));snapshot.put("eShift",Ioniq5VirtualRpmModel.eShiftEnabled);snapshot.put("evolution",EvolutionSynth.enabled);snapshot.put("autoStart",autoStartEnabled);snapshot.put("master",master).put("muted",muted).put("commandRevision",commandRevision);for(String ch:new String[]{"engine","exhaust"}){JSONObject bus=snapshot.optJSONObject(ch);if(bus!=null&&prefs!=null)bus.put("volume",prefs.optDouble(ch+"Volume"));}JSONArray fx=snapshot.optJSONArray("effects");JSONObject settings=prefs==null?null:prefs.optJSONObject("effects");if(fx!=null&&settings!=null)for(int i=0;i<fx.length();i++){JSONObject f=fx.getJSONObject(i),v=settings.optJSONObject(f.optString("id"));if(v!=null)for(String field:new String[]{"volume","intensity","frequency","length","sampleLength"})if(v.has(field))f.put(field,v.opt(field));}publishState();}catch(Exception ignored){}}
  void tick(){try{
   if(loading&&loadStarted>=0&&SystemClock.elapsedRealtime()-loadStarted>60000){stop("음원 준비 시간 초과 · 사운드를 다시 켜세요");publish();}
-  ensureVehicleInput();if((wakeUntil>=0||powerAfterPack)&&SystemClock.elapsedRealtime()>=nextWakeCheck)advanceStartup();if(savePending&&SystemClock.elapsedRealtime()>=saveAfter)save();
+  ensureVehicleInput();if((wakeUntil>=0||powerAfterPack||autoStartRequested)&&SystemClock.elapsedRealtime()>=nextWakeCheck)advanceStartup();if(savePending&&SystemClock.elapsedRealtime()>=saveAfter)save();
   PortSession s=session;if(s!=null&&s.finished){rev.cancel();loadRevision++;loadingLiveKey=null;playAfterLoad=false;loading=false;loadStarted=-1;on=false;preview="";status=s.message;session=null;s=null;}
   long now=SystemClock.elapsedRealtimeNanos();VehicleReader live=vehicleReader;
   SignalState.Snapshot input=live==null||live.finished?null:live.signals.snapshot(SignalClock.INSTANCE);
@@ -366,15 +399,15 @@ public final class PortController {
  private Integer observedGear(LiveModel.Snapshot m){
   if(m==null)return null;
   if(m.currentGear!=null)return m.currentGear;
-  if(installedVehicle.platform!=null&&installedVehicle.platform.modeledForwardGears>0&&Ioniq5VirtualRpmModel.eShiftEnabled&&m.soundGear>=1)return Integer.valueOf(m.soundGear);
+  if(activePlatform!=null&&activePlatform.modeledForwardGears>0&&Ioniq5VirtualRpmModel.eShiftEnabled&&m.soundGear>=1)return Integer.valueOf(m.soundGear);
   return null;
  }
  JSONObject stateModel()throws JSONException{
   boolean real=inputMode.equals("vehicle")&&preview.isEmpty()&&!rev.active;PortSession s=session;long now=SystemClock.elapsedRealtimeNanos();VehicleReader r=vehicleReader;boolean live=real&&r!=null&&!r.finished;LiveModel.Snapshot m=live?r.motion(now):null;boolean ready=!real||live&&r.signals.snapshot(SignalClock.INSTANCE).ready;Integer liveGearValue=observedGear(m);
   JSONObject j=new JSONObject().put("on",on).put("status",status).put("rpm",ready?rpm:JSONObject.NULL).put("pedal",ready?pedal:JSONObject.NULL).put("gear",real?liveGearValue==null?JSONObject.NULL:liveGearValue:gear).put("gearLabel",rev.active?gear+" · REV":real?m==null||m.gear==null?"미수신":r.gearLabel(now):gearLabel()).put("brake",real?JSONObject.NULL:brake).put("ignition",ready?ignition:JSONObject.NULL).put("vehicleInputActive",inputRequested).put("vehicleInputStatus",r==null?"차량 연결 준비":r.status).put("source",real?"vehicle":"simulated").put("ready",ready).put("inputMode",inputMode).put("loading",loading).put("revActive",rev.active).put("revMode",rev.active).put("revAccelerating",rev.accelerating).put("revBraking",rev.braking).put("revShifting",rev.shifting).put("preview",preview).put("idleRpm",rev.active?RevInput.IDLE_RPM:mixer==null?800:mixer.idleRpm).put("maxRpm",mixer==null?7500:mixer.maxRpm);
-  if(real&&installedVehicle.platform!=null){
-   j.put("rpmOrigin",installedVehicle.platform.input.rpmSource);
-   j.put("soundGearOrigin",installedVehicle.platform.input.gearSource);
+  if(real&&activePlatform!=null){
+   j.put("rpmOrigin",activePlatform.input.rpmSource);
+   j.put("soundGearOrigin",activePlatform.input.gearSource);
    j.put("soundGear",m==null?JSONObject.NULL:m.soundGear);
   }
   j.put("speedKph",m==null||m.speedKph==null?JSONObject.NULL:m.speedKph).put("speedAgeMs",m==null?-1:m.speedAgeMs).put("brakePressureBar",m==null||m.brakeBar==null?JSONObject.NULL:m.brakeBar).put("brakeAgeMs",m==null?-1:m.brakeAgeMs).put("brakeReferenceOnly",true).put("brakeIsPedalPosition",false).put("gearAgeMs",m==null?-1:m.gearAgeMs).put("currentGear",m==null||m.currentGear==null?JSONObject.NULL:m.currentGear).put("gearChangeLabel",rev.active?(rev.shifting?"REV 변속 중":"REV 자동 변속"):!real?"가상":liveGearValue==null?"미수신":gearChanges.label(now)).put("gearChangeSource",real?(m!=null&&m.currentGear==null&&liveGearValue!=null?"modeled_gear_transition":"received_current_gear_transition"):"simulated").put("gearChangeSequence",gearChanges.sequence).put("gearChangeDirection",liveGearValue==null?"none":gearChanges.direction()).put("gearChangeFrom",gearChanges.at<0?JSONObject.NULL:gearChanges.from).put("gearChangeTo",gearChanges.at<0?JSONObject.NULL:gearChanges.to).put("gearChangeAgeMs",gearChanges.at<0?-1:(now-gearChanges.at)/1000000L).put("motionContext",mixer==null?"unknown":mixer.motionContext()).put("observedAtNs",now);
@@ -385,8 +418,8 @@ public final class PortController {
   try{VehicleReader live=vehicleReader;final JSONObject data=live!=null&&input!=null?live.diagnostics(input):new JSONObject();data.put("playbackState",stateModel()).put("maxControlGapMs",controlPacer.maxGapNs/1e6).put("coalescedControlTicks",controlPacer.coalesced);if(library!=null)data.put("preparedPcmBytes",library.prepared.bytes()).put("preparedHits",library.prepared.hits).put("preparedMisses",library.prepared.misses);if(s!=null)data.put("render",s.diagnostics());lastMotionLog=now;lastLoggedGearChange=gearChanges.sequence;packWork.execute(new Runnable(){public void run(){try{log.event("runtime_state",data);}finally{motionLogPending.set(false);}}});}catch(Exception e){motionLogPending.set(false);}
  }
 
- void publishState(){try{snapshot.put("commandRevision",commandRevision);snapshot.put("soundView",prefs==null?"interior":prefs.optString("soundView","interior"));snapshot.put("eShift",Ioniq5VirtualRpmModel.eShiftEnabled);snapshot.put("noticeId",noticeId).put("noticeText",noticeText).put("presetNumber",presetNumber);snapshot.put("state",stateModel());if(library!=null)snapshot.put("storage",storageModel());snapshot=snapshot;engineStatus=new EngineStatus(on&&!loading,loading&&(on||liveStartPending()),status,null);}catch(Exception ignored){}}
- void publish(){try{JSONObject m=new JSONObject();m.put("compatibility",installedVehicle.observation);m.put("presets",presets.model()).put("presetNumber",presetNumber).put("noticeId",noticeId).put("noticeText",noticeText);m.put("soundView",prefs==null?"interior":prefs.optString("soundView","interior")).put("eShift",Ioniq5VirtualRpmModel.eShiftEnabled).put("renderMode","granular");m.put("commandRevision",commandRevision);m.put("brands",library==null?new JSONArray():library.data.optJSONArray("brands"));m.put("vehicles",vehicles);m.put("selectedCarId",carId);m.put("selectedCar",vehicle);m.put("profileSlot",slot);m.put("configurationId",configurationId);m.put("configurations",carData==null?new JSONArray():carData.optJSONArray("configurations"));m.put("customMode",custom);m.put("master",master);m.put("muted",muted);JSONArray fx=new JSONArray();if(prefs!=null){for(String ch:new String[]{"engine","exhaust"})m.put(ch,new JSONObject().put("profileId",prefs.opt(ch+"ProfileId")).put("volume",prefs.optDouble(ch+"Volume",1)).put("enabled",prefs.optBoolean(ch+"Enabled")).put("choices",channelChoices(ch)));String[] labels={"터보 회전음","블로오프음","백파이어음","팝앤뱅·감속 버블링","안티랙","변속음 · 크랙","변속기 와인음","슈퍼차저 회전음","리미터","전기차 모터·감속·후진"};for(int i=0;i<LabMixer.IDS.length;i++){String id=LabMixer.IDS[i];JSONObject s=LabLibrary.copy(prefs.getJSONObject("effects").getJSONObject(id)),r=resolved(id);JSONArray choices=new JSONArray();JSONObject stock=carData.getJSONObject("factories").getJSONObject(configurationId).getJSONObject("effects").getJSONObject(id);JSONObject runtime=carData.optJSONObject("runtimeEffects");runtime=runtime==null?null:runtime.optJSONObject(configurationId);runtime=runtime==null?null:runtime.optJSONObject(id);String stockId=StockSelection.present(stock,"assetId")?stock.optString("assetId"):stock.optString("profileId","");JSONObject source=library.files.get(stockId);if(source==null)source=library.profiles.get(stockId);String stockLabel=runtime!=null&&runtime.optBoolean("stockMaterialUnavailable")?"음원 미확보":StockSelection.hasAudio(stock,runtime)?source==null?"기본 연결":source.optString("sampleId",source.optString("bank","기본 연결")):"기본 음원 없음";choices.put(new JSONObject().put("id","@stock").put("kind","stock").put("label","Stock ("+stockLabel+")"));s.put("stockSelected",StockSelection.selected(s,stock,runtime));int number=0;for(String kind:new String[]{"profile","asset"}){JSONArray ids=r.optJSONArray(kind+"Ids");if(ids!=null)for(int j=0;j<ids.length();j++){String value=ids.getString(j);JSONObject numbering=library.data.optJSONObject("effectNumbers");JSONObject familyNumbers=numbering==null?null:numbering.optJSONObject(id);int stableNumber=familyNumbers==null?number+1:familyNumbers.optInt(value,number+1);number=stableNumber;choices.put(new JSONObject().put("id",value).put("kind",kind).put("number",stableNumber).put("label",stableNumber+"번"));}}addRetainedEffectChoices(choices,s,id);s.put("id",id).put("label",labels[i]).put("choices",choices).put("supported",r.optBoolean("supported")||hasKnownEffectSelection(id,s)).put("reason",r.optBoolean("supported")?r.optString("reason"):hasKnownEffectSelection(id,s)?"저장된 음원 · 사용자 선택":r.optString("reason"));fx.put(s);}}
+ void publishState(){try{snapshot.put("commandRevision",commandRevision);snapshot.put("soundView",prefs==null?"interior":prefs.optString("soundView","interior"));snapshot.put("eShift",Ioniq5VirtualRpmModel.eShiftEnabled);snapshot.put("evolution",EvolutionSynth.enabled);snapshot.put("autoStart",autoStartEnabled);snapshot.put("noticeId",noticeId).put("noticeText",noticeText).put("presetNumber",presetNumber);snapshot.put("state",stateModel());if(library!=null)snapshot.put("storage",storageModel());snapshot=snapshot;engineStatus=new EngineStatus(on&&!loading,loading&&(on||liveStartPending()),status,null);}catch(Exception ignored){}}
+ void publish(){try{JSONObject m=new JSONObject();m.put("compatibility",installedVehicle.observation);m.put("presets",presets.model()).put("presetNumber",presetNumber).put("noticeId",noticeId).put("noticeText",noticeText);m.put("soundView",prefs==null?"interior":prefs.optString("soundView","interior")).put("eShift",Ioniq5VirtualRpmModel.eShiftEnabled).put("evolution",EvolutionSynth.enabled).put("autoStart",autoStartEnabled).put("renderMode","granular");m.put("commandRevision",commandRevision);m.put("brands",library==null?new JSONArray():library.data.optJSONArray("brands"));m.put("vehicles",vehicles);m.put("selectedCarId",carId);m.put("selectedCar",vehicle);m.put("profileSlot",slot);m.put("configurationId",configurationId);m.put("configurations",carData==null?new JSONArray():carData.optJSONArray("configurations"));m.put("customMode",custom);m.put("master",master);m.put("muted",muted);JSONArray fx=new JSONArray();if(prefs!=null){for(String ch:new String[]{"engine","exhaust"})m.put(ch,new JSONObject().put("profileId",prefs.opt(ch+"ProfileId")).put("volume",prefs.optDouble(ch+"Volume",1)).put("enabled",prefs.optBoolean(ch+"Enabled")).put("choices",channelChoices(ch)));String[] labels={"터보 회전음","블로오프음","백파이어음","팝앤뱅·감속 버블링","안티랙","변속음 · 크랙","변속기 와인음","슈퍼차저 회전음","리미터","전기차 모터·감속·후진"};for(int i=0;i<LabMixer.IDS.length;i++){String id=LabMixer.IDS[i];JSONObject s=LabLibrary.copy(prefs.getJSONObject("effects").getJSONObject(id)),r=resolved(id);JSONArray choices=new JSONArray();JSONObject stock=carData.getJSONObject("factories").getJSONObject(configurationId).getJSONObject("effects").getJSONObject(id);JSONObject runtime=carData.optJSONObject("runtimeEffects");runtime=runtime==null?null:runtime.optJSONObject(configurationId);runtime=runtime==null?null:runtime.optJSONObject(id);String stockId=StockSelection.present(stock,"assetId")?stock.optString("assetId"):stock.optString("profileId","");JSONObject source=library.files.get(stockId);if(source==null)source=library.profiles.get(stockId);String stockLabel=runtime!=null&&runtime.optBoolean("stockMaterialUnavailable")?"음원 미확보":StockSelection.hasAudio(stock,runtime)?source==null?"기본 연결":source.optString("sampleId",source.optString("bank","기본 연결")):"기본 음원 없음";choices.put(new JSONObject().put("id","@stock").put("kind","stock").put("label","Stock ("+stockLabel+")"));s.put("stockSelected",StockSelection.selected(s,stock,runtime));int number=0;for(String kind:new String[]{"profile","asset"}){JSONArray ids=r.optJSONArray(kind+"Ids");if(ids!=null)for(int j=0;j<ids.length();j++){String value=ids.getString(j);JSONObject numbering=library.data.optJSONObject("effectNumbers");JSONObject familyNumbers=numbering==null?null:numbering.optJSONObject(id);int stableNumber=familyNumbers==null?number+1:familyNumbers.optInt(value,number+1);number=stableNumber;choices.put(new JSONObject().put("id",value).put("kind",kind).put("number",stableNumber).put("label",stableNumber+"번"));}}addRetainedEffectChoices(choices,s,id);s.put("id",id).put("label",labels[i]).put("choices",choices).put("supported",r.optBoolean("supported")||hasKnownEffectSelection(id,s)).put("reason",r.optBoolean("supported")?r.optString("reason"):hasKnownEffectSelection(id,s)?"저장된 음원 · 사용자 선택":r.optString("reason"));fx.put(s);}}
  m.put("effects",fx);m.put("state",stateModel());if(library!=null)m.put("storage",storageModel());byte[] payload=StudioWire.encode(StudioWire.layout(m),true);snapshot=m;layoutPayload=payload;layoutRevision++;engineStatus=new EngineStatus(on&&!loading,loading&&(on||liveStartPending()),status,null);}catch(Exception e){try{snapshot=new JSONObject().put("state",new JSONObject().put("status",status+" · "+e.getMessage()).put("loading",loading));}catch(Exception ignored){}}}
  static int revParkState(LiveModel.Snapshot m){if(m==null)return 2;if(m.speedKph!=null&&m.speedKph>0||m.gear!=null&&!m.gear.equals("P")&&!m.gear.equals("N"))return 1;return m.speedKph!=null&&m.gear!=null?0:2;}
  boolean stationaryForRev(){if(!vehicleHardware)return true;VehicleReader r=vehicleReader;if(r==null||r.finished)return false;LiveModel.Snapshot m=r.motion(SystemClock.elapsedRealtimeNanos());return revParkState(m)==0;}
@@ -406,7 +439,7 @@ public final class PortController {
  void protectedToggle(final String id,final long issued){control.execute(new Runnable(){public void run(){String result;try{if(!PowerControlContract.fresh(issued,SystemClock.elapsedRealtime()))result="EXPIRED";else{int claim=PowerRequestLedger.claim(context,id);if(claim==PowerRequestLedger.DUPLICATE)result="DUPLICATE";else if(claim!=PowerRequestLedger.NEW)result="BLOCKED_CLEANUP";else if(session!=null&&!session.finished&&!on)result="BLOCKED_CLEANUP";else{boolean before=on||liveStartPending();act("power",new JSONObject());result=before?"OFF_REQUESTED":"ON_REQUESTED";}}}catch(Exception e){result="BLOCKED_CLEANUP";status=e.getMessage();}publishState();PowerControlContract.result(context,id,issued,result,engineStatus);}});}
  interface PackCallback{void done(JSONObject receipt,Exception error);}
  JSONObject storageModel()throws JSONException{return library.pack.model().put("checking",library.pack.checking||packChecks.get()>0);}
- void beginStorageCheck(final boolean force,final PackCallback callback){packChecks.incrementAndGet();final SoundPack pack=library.pack;pack.checking=true;pack.status="음원팩 검사 중";publishState();packWork.execute(new Runnable(){public void run(){JSONObject result=null;Exception problem=null;try{String previous=context.getSharedPreferences("studio081storage",0).getString("verified",null);result=pack.verify(force,previous==null?null:new JSONObject(previous));result.put("catalogReferences",library.verifyPackCatalog());context.getSharedPreferences("studio081storage",0).edit().putString("verified",result.toString()).commit();}catch(Exception e){problem=e;pack.invalidate("음원팩 검사 실패",e.getMessage());}final JSONObject receipt=result;final Exception error=problem;control.execute(new Runnable(){public void run(){packChecks.decrementAndGet();publishState();if(callback!=null)callback.done(receipt,error);advanceStartup();}});}});}
+ void beginStorageCheck(final boolean force,final PackCallback callback){packChecks.incrementAndGet();final SoundPack pack=library.pack;pack.checking=true;pack.status="음원팩 검사 중";publishState();packWork.execute(new Runnable(){public void run(){JSONObject result=null;Exception problem=null;try{String previous=context.getSharedPreferences("studio081storage",0).getString("verified",null);result=pack.verify(force,previous==null?null:new JSONObject(previous));if(result.optBoolean("fullHashVerifiedNow",true)||result.optInt("catalogReferences",0)<=0){result.put("catalogReferences",library.verifyPackCatalog());context.getSharedPreferences("studio081storage",0).edit().putString("verified",result.toString()).commit();}}catch(Exception e){problem=e;pack.invalidate("음원팩 검사 실패",e.getMessage());}final JSONObject receipt=result;final Exception error=problem;control.execute(new Runnable(){public void run(){packChecks.decrementAndGet();publishState();if(callback!=null)callback.done(receipt,error);advanceStartup();}});}});}
  void verifyExternalPack(final String location,final PackCallback callback){control.execute(new Runnable(){public void run(){try{if(!initializeLibrary())throw new IOException("앱 카탈로그 준비 실패");stop("설치 음원팩 검사 · 꺼짐");if(session!=null&&!session.finished&&!session.await())throw new IOException("BUSY: 이전 출력 정리가 끝나지 않았습니다");library.pack.select(location);context.getSharedPreferences("studio081storage",0).edit().putString("location",location).commit();beginStorageCheck(true,callback);}catch(Exception e){callback.done(null,e);}}});}
 
 }

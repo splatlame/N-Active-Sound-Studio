@@ -133,7 +133,11 @@ final class EnglishUi {
             case "백파이어 소재 공유 · 발생 조건별 가상 연출": return "Uses backfire samples with separate triggers.";
             case "RPM · 페달 · 기어에 따라 반응합니다.": return "Responds to engine speed, throttle and gear.";
             case "N 액티브 사운드 스튜디오": return "N Active Sound Studio";
+            case "자동 시작": return "Auto-start";
+            case "시동 시 자동 재생 · 앱에서 ON/OFF": return "Auto-start enabled. Use the app to turn sound on or off.";
             case "시동 음원 준비 · 사운드는 앱에서 ON/OFF": return "Preparing sound at startup. Use the app to turn sound on or off.";
+            case "시동 음원 준비 중 · 자동 시작 예정": return "Preparing sound for auto-start";
+            case "차량 신호 대기 · 자동 시작 예정": return "Waiting for vehicle signal · auto-start pending";
             case "Active Sound · 음원팩 검사": return "Active Sound · Checking sound pack";
             case "앱 권한으로 저장소와 원본 파일 확인 중": return "Checking storage access and sound files";
             default: return EnglishCatalog.text(value);
