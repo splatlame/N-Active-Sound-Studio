@@ -175,10 +175,8 @@ public final class Ioniq5ProfileChecks {
         hiRms = Math.sqrt(hiRms / (hiHiss.length - 256));
         assertTrue(hiRms < 0.05, "EV de-hiss filter must suppress 8 kHz hiss, rms=" + hiRms);
 
-        // Evolution synth: silent at 0 gain, smooth bounded tone under load, and whitelisted on StudioWire
-        assertTrue(StudioWire.action("evolution"), "StudioWire must allow evolution action");
-        assertTrue(java.util.Arrays.asList(StudioWire.STATE_KEYS).contains("evolution"),
-                "StudioWire STATE_KEYS must include evolution");
+        // Evolution synth: silent at 0 gain and smooth bounded tone under load
+        assertTrue(!StudioWire.action("evolution"), "StudioWire must not expose removed evolution toggle");
         EvolutionSynth evo = new EvolutionSynth();
         evo.state(3500.0, 0.7, 2, true);
         float[] evoBuf = new float[4096];

@@ -15,7 +15,7 @@ This fork adds **2023 US Hyundai Ioniq 5 SEL (NE EV)** support alongside the ori
   - **e-Shift (default):** 8-speed virtual wet-DCT gearbox with Eco/Normal/Sport shift maps, downshift rev-matching under braking, live `D1`–`D8` gear and gear-change telemetry, and stationary revving in `P`/`N`.
   - **Direct EV:** Smooth single-speed continuous pitch curve tied to speed and throttle.
   - Toggleable live from the main studio screen (`e-Shift` / `Direct EV`), synced over `StudioWire` and saved in preferences.
-- **EV low-speed coast resynthesis & `Evolution` synth (`EvCoastWhine`, `EvolutionSynth`):** Smooth low-speed EV pitch-down when coasting and an optional real-time Ioniq 5 N Evolution EV synthesizer toggle on the main screen.
+- **EV low-speed coast resynthesis (`EvCoastWhine`):** Smooth low-speed EV pitch-down using real car bank samples when coasting, blending into the main tone sooner.
 - **Fast boot & Auto-start on startup:**
   - NEMESIS early-boot service (`packages/ioniq5-active-sound/svc/autostart.sh`) starts `PortService` as soon as Android's `activity` service is up (well before `BOOT_COMPLETED`) on both cold boot and QuickBoot.
   - Fast cached sound-pack verification and in-process framework hash caching cut boot-to-audio latency.
